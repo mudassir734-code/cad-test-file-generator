@@ -65,8 +65,8 @@ Units are **inches**. Built-in materials are **Mild Steel 0.125 in** and **0.140
 **Requirements:** Python 3.12 and about 1 GB of disk space (CadQuery / OpenCascade).
 
 ```bash
-git clone https://github.com/mudassir734-code/flat-plate-cad-generator.git
-cd flat-plate-cad-generator
+git clone https://github.com/mudassir734-code/cad-test-file-generator.git
+cd cad-test-file-generator
 
 python -m venv .venv
 # Windows

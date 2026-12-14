@@ -5,8 +5,8 @@ Thanks for helping improve Flat Plate CAD Generator! Bug reports, ideas and pull
 ## Development setup
 
 ```bash
-git clone https://github.com/<your-fork>/flat-plate-cad-generator.git
-cd flat-plate-cad-generator
+git clone https://github.com/<your-fork>/cad-test-file-generator.git
+cd cad-test-file-generator
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
