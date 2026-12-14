@@ -3,7 +3,7 @@
 import { el, fmt } from "../utils.js";
 
 const PART_CARDS = [
-  { label: "Size", wide: true, value: (m) => `${fmt(m.length)} × ${fmt(m.width)}`, unit: "in" },
+  { label: (m) => (m.bends ? "Flat blank" : "Size"), wide: true, value: (m) => `${fmt(m.length)} × ${fmt(m.width)}`, unit: "in" },
   { label: "Thickness", value: (m) => fmt(m.thickness), unit: "in" },
   { label: "Weight", accent: true, value: (m) => fmt(m.weight_lb), unit: "lb" },
   { label: "Cut length", accent: true, value: (m) => fmt(m.cut_length), unit: "in" },
@@ -28,9 +28,10 @@ const PRODUCTION_CARDS = [
 ];
 
 function card(def, args) {
-  const unit = typeof def.unit === "function" ? def.unit(...args) : def.unit;
+  const resolve = (v) => (typeof v === "function" ? v(...args) : v);
+  const unit = resolve(def.unit);
   return el("div", { class: `metric${def.wide ? " metric--wide" : ""}${def.accent ? " metric--accent" : ""}` }, [
-    el("dt", { text: def.label }),
+    el("dt", { text: resolve(def.label) }),
     el("dd", {}, [String(def.value(...args)), unit ? el("small", { text: ` ${unit}` }) : ""]),
   ]);
 }

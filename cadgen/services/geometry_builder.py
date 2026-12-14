@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from cadgen.domain.geometry import ArcSegment, Circle, Contour, LineSegment, PartGeometry, Point, Segment
-from cadgen.domain.plate import FlatPlateSpec, FlatPlateValidator, GeometryValidator
+from cadgen.domain.forming import FormedPart
+from cadgen.domain.geometry import ArcSegment, BendLine, Circle, Contour, LineSegment, PartGeometry, Point, Segment
+from cadgen.domain.plate import BentShape, FlatPlateSpec, FlatPlateValidator, GeometryValidator, RectangleShape
 
 from .engraving import EngravingRenderer
 
@@ -50,11 +51,33 @@ class PlateGeometryBuilder:
     def build(self, spec: FlatPlateSpec) -> PartGeometry:
         self._spec_validator.validate(spec)
         shape = spec.shape
-        geometry = PartGeometry(
-            outer=rounded_rectangle(shape.length, shape.width, shape.corner_radius),
-            thickness=spec.thickness,
-            holes=tuple(Circle(Point(h.x, h.y), h.radius) for h in shape.holes),
-            engraving=self._engraving.render(spec.engraving) if spec.engraving else (),
-        )
+        common = {
+            "thickness": spec.thickness,
+            "holes": tuple(Circle(Point(h.x, h.y), h.radius) for h in shape.holes),
+            "engraving": self._engraving.render(spec.engraving) if spec.engraving else (),
+        }
+        if isinstance(shape, BentShape):
+            geometry = self._bent(shape, spec.thickness, common)
+        else:
+            geometry = self._flat(shape, common)
         self._geometry_validator.validate(spec, geometry)
         return geometry
+
+    @staticmethod
+    def _flat(shape: RectangleShape, common: dict) -> PartGeometry:
+        return PartGeometry(outer=rounded_rectangle(shape.length, shape.width, shape.corner_radius), **common)
+
+    @staticmethod
+    def _bent(shape: BentShape, thickness: float, common: dict) -> PartGeometry:
+        """The cut geometry is the unfolded blank; ``forming`` says how to fold it."""
+        forming = FormedPart(shape.design, shape.width, thickness)
+        bend_lines = tuple(
+            BendLine(Point(z.center_x, 0.0), Point(z.center_x, shape.width), z.angle_deg, z.direction)
+            for z in forming.zones
+        )
+        return PartGeometry(
+            outer=rounded_rectangle(forming.flat_length, shape.width, 0.0),
+            bend_lines=bend_lines,
+            forming=forming,
+            **common,
+        )

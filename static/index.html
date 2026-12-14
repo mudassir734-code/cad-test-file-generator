@@ -74,19 +74,25 @@
         </section>
 
         <section class="section">
-          <h2 class="section__title">Plate size <small>in</small></h2>
+          <div class="section__head">
+            <h2 class="section__title">Size <small>in</small></h2>
+            <div class="segmented" role="radiogroup" aria-label="Part type" id="part-type">
+              <button type="button" class="segmented__item is-active" role="radio" aria-checked="true" data-type="flat">Flat plate</button>
+              <button type="button" class="segmented__item" role="radio" aria-checked="false" data-type="bent">Bent part</button>
+            </div>
+          </div>
           <div class="grid-2">
-            <label class="field">
+            <label class="field" data-flat-only>
               <span class="field__label">Length (X)</span>
               <input class="input" name="length" type="number" step="0.0625" min="0.5" value="12">
             </label>
             <label class="field">
-              <span class="field__label">Width (Y)</span>
+              <span class="field__label" id="width-label">Width (Y)</span>
               <input class="input" name="width" type="number" step="0.0625" min="0.5" value="8">
             </label>
           </div>
           <div class="grid-2">
-            <label class="field">
+            <label class="field" data-flat-only>
               <span class="field__label">Corner radius</span>
               <input class="input" name="corner_radius" type="number" step="0.0625" min="0" value="0.5">
             </label>
@@ -95,6 +101,26 @@
               <input class="input" id="thickness-display" value="0.125" disabled>
             </label>
           </div>
+        </section>
+
+        <section class="section" id="bend-section" hidden>
+          <div class="section__head">
+            <h2 class="section__title">Flanges &amp; bends <small id="bend-count">1</small></h2>
+            <button type="button" class="btn btn--ghost btn--sm" data-action="add-bend">+ Add bend</button>
+          </div>
+          <p class="hint">Flange lengths are outside dimensions, as on a drawing. Holes and engraving are placed on the flat blank.</p>
+          <div class="bends" id="bend-list" role="list"></div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field__label">Inside radius</span>
+              <input class="input" name="bend_inside_radius" type="number" step="0.0625" min="0" placeholder="= thickness">
+            </label>
+            <label class="field">
+              <span class="field__label">K-factor</span>
+              <input class="input" name="bend_k_factor" type="number" step="0.01" min="0.01" max="0.5" value="0.33">
+            </label>
+          </div>
+          <div class="bend-summary" id="bend-summary"></div>
         </section>
 
         <section class="section">

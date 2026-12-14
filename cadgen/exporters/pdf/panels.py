@@ -60,7 +60,8 @@ class TitleBlock:
         c.drawString(area.x + 10, area.top - 20, spec.part_number)
         c.setFillColor(MUTED)
         c.setFont(FONT, 7.5)
-        subtitle = order.description or "FLAT PLATE  ·  LASER CUT"
+        process = "BENT PART  ·  LASER CUT + PRESS BRAKE" if ctx.geometry.forming else "FLAT PLATE  ·  LASER CUT"
+        subtitle = order.description or process
         c.drawString(area.x + 10, area.top - 31, _clip(subtitle, 52))
         cells = [
             ("MATERIAL", f"{spec.material.label} ({spec.material.grade})"),
@@ -91,9 +92,16 @@ class PropertiesTable:
     def draw(self, c: Canvas, area: Rect, ctx: ExportContext) -> None:
         m, spec, prod = ctx.metrics, ctx.spec, ctx.production
         engraving = spec.engraving.text if spec.engraving and spec.engraving.text.strip() else "None"
+        forming = ctx.geometry.forming
+        if forming:
+            fx, fy, fz = forming.formed_size()
+            size_rows = [("Flat blank", f"{m.length:.3f} x {m.width:.3f} in"),
+                         ("Formed size", f"{fx:.3f} x {fy:.3f} x {fz:.3f} in")]
+        else:
+            size_rows = [("Size", f"{m.length:.3f} x {m.width:.3f} in")]
         rows = [
             ("Pcs", str(spec.order.quantity)),
-            ("Size", f"{m.length:.3f} x {m.width:.3f} in"),
+            *size_rows,
             ("Thickness", f"{m.thickness:.3f} in"),
             ("Weight (1 pc)", f"{m.weight_lb:.3f} lb"),
             ("Surface (1 pc)", f"{m.surface_ft2:.6f} ft²"),

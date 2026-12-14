@@ -13,7 +13,8 @@ from cadgen.domain.material import ProcessParameters
 from cadgen.domain.metrics import MetricsCalculator, PartMetrics
 from cadgen.domain.nesting import NestResult
 from cadgen.domain.order import OrderInfo, SheetSpec
-from cadgen.domain.plate import EngravingSpec, FlatPlateSpec, HoleSpec, RectangleShape
+from cadgen.domain.forming import BendDesign
+from cadgen.domain.plate import BentShape, EngravingSpec, FlatPlateSpec, HoleSpec, PlateShape, RectangleShape
 from cadgen.domain.production import ProductionCalculator, ProductionMetrics
 from cadgen.exporters import ExportContext
 
@@ -29,10 +30,11 @@ class PlateCommand:
     part_number: str
     material_id: int
     cad_format: CadFormat
-    length: float
+    length: float  # flat plate only; a bent part's blank length comes from its flanges
     width: float
-    corner_radius: float = 0.0
+    corner_radius: float = 0.0  # flat plate only
     holes: list[HoleSpec] = field(default_factory=list)
+    bending: BendDesign | None = None  # set for a bent part
     engraving: EngravingSpec | None = None
     order: OrderInfo = field(default_factory=OrderInfo)
     sheet: SheetSpec = field(default_factory=SheetSpec)
@@ -136,11 +138,18 @@ class PlateService:
             part_number=command.part_number.strip(),
             material=self._materials.get(command.material_id),
             cad_format=command.cad_format,
-            shape=RectangleShape(command.length, command.width, command.corner_radius, tuple(command.holes)),
+            shape=self._shape(command),
             engraving=command.engraving if command.engraving and command.engraving.text.strip() else None,
             order=command.order,
             sheet=command.sheet,
         )
+
+    @staticmethod
+    def _shape(command: PlateCommand) -> PlateShape:
+        holes = tuple(command.holes)
+        if command.bending is not None:
+            return BentShape(command.width, command.bending, holes)
+        return RectangleShape(command.length, command.width, command.corner_radius, holes)
 
     @staticmethod
     def _parameters(command: PlateCommand) -> dict:

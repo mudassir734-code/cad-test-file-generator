@@ -19,6 +19,7 @@ from .base import ExportContext, ExportedFile
 LAYER_CUT = "CutCurves"
 LAYER_ENGRAVE = "Engrave"
 LAYER_BEND = "BendLines"
+BEND_NOTE_HEIGHT = 0.12  # in
 
 
 class DxfExporter:
@@ -39,8 +40,14 @@ class DxfExporter:
             msp.add_circle((hole.center.x, hole.center.y), hole.radius, dxfattribs={"layer": LAYER_CUT})
         for stroke in geometry.engraving:
             msp.add_lwpolyline([(p.x, p.y) for p in stroke.points], dxfattribs={"layer": LAYER_ENGRAVE})
-        for bend in geometry.bend_lines:
+        for index, bend in enumerate(geometry.bend_lines, start=1):
             msp.add_line((bend.start.x, bend.start.y), (bend.end.x, bend.end.y), dxfattribs={"layer": LAYER_BEND})
+            if geometry.forming:
+                # Bend note along the line, as CAM / press-brake programs expect it.
+                note = f"B{index} {bend.direction} {bend.angle_deg:g} R{geometry.forming.radius:.3f}"
+                text = msp.add_text(note, height=BEND_NOTE_HEIGHT, rotation=90,
+                                    dxfattribs={"layer": LAYER_BEND})
+                text.set_placement((bend.start.x - BEND_NOTE_HEIGHT * 0.4, bend.start.y + BEND_NOTE_HEIGHT))
 
         stream = io.StringIO()
         doc.write(stream)

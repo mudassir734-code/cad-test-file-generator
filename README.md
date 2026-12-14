@@ -1,13 +1,13 @@
 # CAD Test File Generator
 
-**Generate laser-ready flat plate packages in seconds: DXF or STEP model, dimensioned PDF drawing and a machine-readable QA record, all in one ZIP.**
+**Generate laser-ready flat plate and bent part packages in seconds: DXF or STEP model, dimensioned PDF drawing and a machine-readable QA record, all in one ZIP.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Tests: pytest](https://img.shields.io/badge/tests-pytest-0A9EDC)
 
-Enter a plate size, holes, engraving and quantity in the browser. The app checks the design rules,
+Enter a plate size (or the flanges and bends of a bent part), holes, engraving and quantity in the browser. The app checks the design rules,
 shows a live 2D / 3D / sheet-nest preview with weight, cut length, pierces and processing time,
 then builds a complete package for the shop floor.
 
@@ -21,6 +21,7 @@ then builds a complete package for the shop floor.
 - [What is in the ZIP](#what-is-in-the-zip)
 - [Quick start](#quick-start)
 - [Using the app](#using-the-app)
+  - [Bent parts](#bent-parts)
 - [How the numbers are calculated](#how-the-numbers-are-calculated)
 - [Design rules](#design-rules)
 - [Configuration](#configuration)
@@ -37,6 +38,9 @@ then builds a complete package for the shop floor.
 - **Three CAD formats** from one dropdown: DXF (AutoCAD R2007), STEP and STP (AP214, written in inches).
 - **Parametric flat plates:** length, width, corner radius, any number of holes (with 4-corner and
   centre patterns), and engraved text rendered from a TrueType font.
+- **Bent parts (press brake):** L, U, Z, hat and any other shape with parallel bends. Enter outside
+  flange lengths, angle and up/down per bend; the app unfolds the flat blank (inside radius and K-factor),
+  writes the formed 3D solid to STEP and the flat pattern with bend lines to DXF.
 - **Two-page PDF:** dimensioned top view, edge view, shaded 3D isometric view, properties, hole schedule
   and title block; plus a setup plan with order info, production totals, sheet nest and laser technology.
 - **`expected.json`:** every value on the PDF in machine-readable form, for automated QA checks.
@@ -90,7 +94,7 @@ On first start the app creates `output/cadgen.db` (SQLite) and fills in the refe
 1. **Part:** enter a part number and pick the material (thickness comes from the material).
 2. **Order:** set **Pcs** (quantity) and, optionally, revision, description, drawing number, order number and customer.
    These go onto the drawing title block, the setup plan and `expected.json`.
-3. **Plate size:** length (X), width (Y) and corner radius, in inches.
+3. **Size:** choose **Flat plate** (length, width, corner radius) or **Bent part** (see [Bent parts](#bent-parts)).
 4. **Holes:** add holes one by one, or use the *4 corners* / *Center* patterns with a diameter and inset.
 5. **Engraving:** optional text, its height and centre position.
 6. **Raw sheet & nesting:** sheet size (default 120 × 60 in), gap between parts and edge margin.
@@ -99,18 +103,49 @@ On first start the app creates `output/cadgen.db` (SQLite) and fills in the refe
 The preview and the metric cards update as you type. If a rule is broken, the problems are listed
 under the preview and nothing is generated until the inputs are valid.
 
+### Bent parts
+
+Switch **Size** to **Bent part**, then enter:
+
+- **Width:** the length along the bend lines.
+- **Flanges:** outside lengths, as dimensioned on a drawing. There is always one more flange than bends.
+- **Bends:** angle (15–150°, 90 = right angle) and direction. **Up** folds towards the top face, **Down** away from it.
+  With *+ Add bend* you get L (1 bend), U or Z (2), hat (4) and so on, up to 10 bends.
+- **Inside radius** (blank = material thickness) and **K-factor** (default 0.33).
+
+Holes and engraving are placed on the **flat blank**, whose size is shown under the bends and in the metrics.
+The 3D preview shows the formed part.
+
+| Output | Bent part |
+|---|---|
+| DXF | flat blank with bend lines on layer `BendLines`, each with a note such as `B1 UP 90 R0.125` |
+| STEP / STP | the formed solid, holes and all |
+| PDF | flat pattern with bend notes, formed side view, formed size, 3D view |
+| `expected.json` | `part_type: "bent_part"` and a `forming` section: flanges, radius, K-factor, flat length, formed size and each bend's line position, allowance and deduction |
+
+The flat length uses the standard bend-deduction method (A = bend angle, R = inside radius, T = thickness):
+
+```
+outside setback  OSSB = (R + T) · tan(A / 2)
+bend allowance   BA   = A[rad] · (R + K · T)
+bend deduction   BD   = 2 · OSSB − BA
+flat length           = Σ flanges − Σ BD
+```
+
+Example: an L-bracket 4 + 3 in, 90°, T = R = 0.125 in, K = 0.33 → flat blank **6.761 in**.
+
 ## How the numbers are calculated
 
 ### One part
 
 | Field | Rule |
 |---|---|
-| Size | Bounding box length × width × thickness |
+| Size | Bounding box length × width × thickness (the flat blank for a bent part) |
 | Weight | net area (outline − holes) × thickness × density |
 | Cut length | outer perimeter + every hole circumference |
 | Pierces | 1 for the outer profile + 1 per hole |
 | Holes | number of holes |
-| Bends | 0 for flat plates (field reserved for formed parts) |
+| Bends | number of bends (0 for flat plates) |
 | Engraving | marked, not cut: adds no pierces or cut length; its stroke length is reported separately |
 | Surface | net area in ft² (net in² / 144) |
 | Processing time (est.) | cut length / cut speed + pierces × pierce time + engraving length / engrave speed |
@@ -145,6 +180,13 @@ Inputs are rejected, with a message for each problem, when:
 - a hole is closer than one material thickness to the plate edge (rounded corners included) or to another hole;
 - the engraving does not fit inside the plate with that same margin;
 - the plate does not fit on the raw sheet (rotation allowed), or Pcs / sheet values are out of range.
+
+For bent parts, also when:
+
+- the flange count is not the bend count + 1, a bend angle is outside 15–150°, or the K-factor is outside 0–0.5;
+- a flange is too short to bend: it needs at least 3 × thickness of straight material plus its bend setbacks;
+- a hole is closer than 2 × thickness to a bend zone, or the engraving crosses one;
+- the flat blank is longer than 120 in.
 
 ## Configuration
 
@@ -196,6 +238,18 @@ curl -X POST http://127.0.0.1:8000/api/plates/generate \
     "engraving": {"text": "PL-1001", "height": 0.375, "x": 6, "y": 1.75},
     "order": {"quantity": 24, "revision": "A"}
   }'
+```
+
+For a bent part, leave out `length` and `corner_radius` and add `bending` (here a U-channel):
+
+```json
+"width": 6,
+"bending": {
+  "flanges": [2, 3, 2],
+  "bends": [{"angle": 90, "direction": "UP"}, {"angle": 90, "direction": "UP"}],
+  "inside_radius": null,
+  "k_factor": 0.33
+}
 ```
 
 ## Architecture
@@ -259,7 +313,7 @@ to check its size and volume.
 
 Ideas where contributions are welcome:
 
-- More part types (L-brackets, gussets, formed parts with real bend data)
+- More part types (gussets, flanges and hems), bends in two directions, and the bend sequence for the press brake
 - True-shape nesting
 - More materials (stainless, aluminium) and metric units
 - Docker image and CI workflow

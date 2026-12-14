@@ -2,6 +2,7 @@
 
 import { api, ApiError } from "./api.js";
 import { mountHistory } from "./components/historyTable.js";
+import { mountBendEditor } from "./components/bendEditor.js";
 import { mountHoleEditor } from "./components/holeEditor.js";
 import { mountMetrics } from "./components/metricsPanel.js";
 import { mountPlateForm } from "./components/plateForm.js";
@@ -24,11 +25,29 @@ const form = mountPlateForm({
   store,
   onMaterial: (m) => { $("#material-chip").textContent = `${m.label} · ${m.grade} · ${m.density_lb_per_in3} lb/in³`; },
 });
+// Size of the blank holes are placed on: typed in for a flat plate, unfolded by the server for a bent part.
+let flatBlank = null;
+const blankSize = () => {
+  const s = store.get();
+  return s.bending.enabled && flatBlank ? flatBlank : { length: s.length, width: s.width };
+};
 const holes = mountHoleEditor({
   root: $("#hole-list").closest(".section"),
   list: $("#hole-list"),
   counter: $("#hole-count"),
   store,
+  blankSize,
+});
+const bends = mountBendEditor({
+  form: $("#plate-form"),
+  typeSwitch: $("#part-type"),
+  section: $("#bend-section"),
+  list: $("#bend-list"),
+  counter: $("#bend-count"),
+  summary: $("#bend-summary"),
+  widthLabel: $("#width-label"),
+  store,
+  onTypeChange: () => { form.fillFromState(); holes.render(); },
 });
 const preview = mountPreview({
   stage: $("#preview-stage"),
@@ -59,6 +78,8 @@ async function refreshPreview() {
     const result = await api.preview(toRequest(state));
     if (seq !== previewSeq) return; // a newer request superseded this one
     metrics.clearIssues();
+    flatBlank = { length: result.metrics.length, width: result.metrics.width };
+    bends.showSummary(result.geometry.formed);
     metrics.show(result.metrics, result.production, state.engraving.enabled ? state.engraving.text.trim() : "");
     preview.show(result.geometry, result.nest);
   } catch (error) {
@@ -112,6 +133,7 @@ async function init() {
   }
   form.fillFromState();
   holes.render();
+  bends.render();
   refreshPreview();
   history.load();
 }

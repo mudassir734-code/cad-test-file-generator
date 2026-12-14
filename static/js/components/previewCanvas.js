@@ -37,10 +37,13 @@ function drawTop(root, g, width, height) {
   const plate = toPath(g.outline.map(P)) + cutouts
     + holes.map((h) => toPath(circlePoints({ cx: h.c[0], cy: h.c[1], r: h.rs }))).join("");
   root.append(svg("path", { d: plate, class: "plate", "fill-rule": "evenodd" }));
-  (g.bend_lines || []).forEach(([a, b]) => {
+  (g.bend_lines || []).forEach(([a, b], i) => {
     const [x1, y1] = P(a);
     const [x2, y2] = P(b);
-    root.append(svg("line", { x1, y1, x2, y2, class: "bend" }));
+    root.append(
+      svg("line", { x1, y1, x2, y2, class: "bend" }),
+      svg("text", { x: x2, y: Math.min(y1, y2) - 6, class: "bend-label", "text-anchor": "middle" }, `B${i + 1}`),
+    );
   });
 
   holes.forEach((h, i) => {
@@ -75,6 +78,7 @@ function drawTop(root, g, width, height) {
 }
 
 function drawIso(root, g, width, height) {
+  if (g.formed) return drawFormedIso(root, g.formed, width, height);
   const iso = (z) => ([x, y]) => [(x - y) * COS30, -((x + y) * SIN30 + z)];
   const T = g.thickness;
   const allPts = [...g.outline.map(iso(0)), ...g.outline.map(iso(T))];
@@ -90,6 +94,71 @@ function drawIso(root, g, width, height) {
   );
   const P = (pt) => t.map(iso(T)(pt));
   g.engraving.forEach((stroke) => root.append(svg("path", { d: toPath(stroke.map(P), false), class: "engrave" })));
+}
+
+// Bent part: the cross-section (x, z) extruded along y, drawn back-to-front (painter's algorithm).
+// The viewer sits towards (-x, -y, +z), so a face is visible when its normal points that way.
+const VIEW = [-1, -1, 1];
+const facing = (n) => n[0] * VIEW[0] + n[1] * VIEW[1] + n[2] * VIEW[2] > 1e-6;
+const depthOf = (pts) => pts.reduce((sum, p) => sum + p[0] * VIEW[0] + p[1] * VIEW[1] + p[2] * VIEW[2], 0) / pts.length;
+
+function drawFormedIso(root, f, width, height) {
+  const project = ([x, y, z]) => [(x - y) * COS30, -((x + y) * SIN30 + z)];
+  const W = f.width;
+  const sec = f.section;
+  const signedArea = sec.reduce((s, [x, z], i) => {
+    const [nx, nz] = sec[(i + 1) % sec.length];
+    return s + x * nz - nx * z;
+  }, 0);
+  const orient = signedArea > 0 ? 1 : -1; // outward normal of edge (dx, dz) is orient · (dz, -dx)
+
+  const faces = sec.map(([x1, z1], i) => {
+    const [x2, z2] = sec[(i + 1) % sec.length];
+    const len = Math.hypot(x2 - x1, z2 - z1) || 1;
+    const normal = [(orient * (z2 - z1)) / len, 0, (-orient * (x2 - x1)) / len];
+    const pts = [[x1, 0, z1], [x2, 0, z2], [x2, W, z2], [x1, W, z1]];
+    return { pts, normal, edge: [[x1, z1], [x2, z2]], depth: depthOf(pts), items: [] };
+  }).filter((face) => facing(face.normal));
+
+  // Holes and engraving ride on the visible face they belong to, so occlusion stays right.
+  const attach = (points, normal, item) => {
+    const [cx, cz] = [points.reduce((s, p) => s + p[0], 0) / points.length, points.reduce((s, p) => s + p[2], 0) / points.length];
+    let best = null;
+    let bestDist = Infinity;
+    for (const face of faces) {
+      if (face.normal[0] * normal[0] + face.normal[2] * normal[2] < 0.99) continue;
+      const d = distanceToSegment([cx, cz], face.edge);
+      if (d < bestDist) { best = face; bestDist = d; }
+    }
+    best?.items.push(item);
+  };
+  f.holes.forEach((h) => {
+    const back = h.normal.map((v) => -v);
+    if (facing(h.normal)) attach(h.top, h.normal, { kind: "hole", pts: h.top });
+    else if (facing(back)) attach(h.bottom, back, { kind: "hole", pts: h.bottom });
+  });
+  f.engraving.forEach((s) => { if (facing(s.normal)) attach(s.points, s.normal, { kind: "engrave", pts: s.points }); });
+
+  const front = sec.map(([x, z]) => [x, 0, z]); // the y = 0 end face is always towards the viewer
+  const t = fit([...faces.flatMap((face) => face.pts), ...front].map(project), width, height);
+  const P = (p) => t.map(project(p));
+
+  faces.sort((a, b) => a.depth - b.depth).forEach((face) => {
+    root.append(svg("path", { d: toPath(face.pts.map(P)), class: face.normal[2] > 0.7 ? "iso-top" : "iso-bottom" }));
+    face.items.forEach((item) => {
+      root.append(item.kind === "hole"
+        ? svg("path", { d: toPath(item.pts.map(P)), class: "iso-hole" })
+        : svg("path", { d: toPath(item.pts.map(P), false), class: "engrave" }));
+    });
+  });
+  root.append(svg("path", { d: toPath(front.map(P)), class: "iso-bottom" }));
+}
+
+function distanceToSegment([px, pz], [[ax, az], [bx, bz]]) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const k = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(px - (ax + k * dx), pz - (az + k * dz));
 }
 
 function drawNest(root, g, nest, width, height) {

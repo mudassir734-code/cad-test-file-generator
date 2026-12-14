@@ -44,7 +44,7 @@ class IsometricRenderer:
         if engraving:
             ax.add_collection3d(Line3DCollection(engraving, colors="#B91C1C", linewidths=0.35, zorder=3))
 
-        self._frame(ax, geometry)
+        self._frame(ax, shape.BoundingBox())
         buffer = io.BytesIO()
         fig.savefig(buffer, format="png", transparent=True)
         plt.close(fig)
@@ -82,16 +82,19 @@ class IsometricRenderer:
 
     @staticmethod
     def _engraving_lines(geometry: PartGeometry) -> list[np.ndarray]:
-        z = geometry.thickness + 1e-3
-        return [np.array([(p.x, p.y, z) for p in stroke.points]) for stroke in geometry.engraving]
+        """Engraving sits on the top face; on a bent part it follows its flange."""
+        depth = geometry.thickness + 1e-3
+        if geometry.forming is None:
+            return [np.array([(p.x, p.y, depth) for p in stroke.points]) for stroke in geometry.engraving]
+        place = geometry.forming.map_point
+        return [np.array([place(p.x, p.y, depth)[0] for p in stroke.points]) for stroke in geometry.engraving]
 
     @staticmethod
-    def _frame(ax, geometry: PartGeometry) -> None:
-        b = geometry.bounds
-        ax.set_xlim(b.min_x, b.max_x)
-        ax.set_ylim(b.min_y, b.max_y)
-        ax.set_zlim(0, geometry.thickness)
-        ax.set_box_aspect((b.width, b.height, geometry.thickness), zoom=0.9)  # true proportions
+    def _frame(ax, box) -> None:
+        ax.set_xlim(box.xmin, box.xmax)
+        ax.set_ylim(box.ymin, box.ymax)
+        ax.set_zlim(box.zmin, box.zmax)
+        ax.set_box_aspect((box.xlen, box.ylen, box.zlen), zoom=0.9)  # true proportions
         ax.view_init(elev=30, azim=-60)
         ax.set_axis_off()
         ax.set_proj_type("ortho")

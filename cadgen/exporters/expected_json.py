@@ -32,7 +32,7 @@ class ExpectedJsonExporter:
             "cad_file": {"format": spec.cad_format.value, "filename": self._cad_filename},
             # ── Part / order information ─────────────────────────
             "part_number": spec.part_number,
-            "part_type": "flat_plate",
+            "part_type": "bent_part" if geometry.forming else "flat_plate",
             "part_description": order.description,
             "drawing_number": order.drawing_number,
             "revision": order.revision,
@@ -76,6 +76,7 @@ class ExpectedJsonExporter:
                     for b in geometry.bend_lines
                 ],
             },
+            "forming": self._forming(geometry.forming),
             "engraving": {
                 "present": bool(engraving_text.strip()),
                 "text": engraving_text,
@@ -84,7 +85,7 @@ class ExpectedJsonExporter:
             },
             "area": {"gross_in2": m.gross_area, "net_in2": m.net_area},
             "volume_in3": m.volume,
-            "corner_radius_in": spec.shape.corner_radius,
+            "corner_radius_in": getattr(spec.shape, "corner_radius", 0.0),
             "processing_time": {
                 "per_part": prod.part_time_label,
                 "per_part_s": prod.part_time_s,
@@ -129,6 +130,26 @@ class ExpectedJsonExporter:
                 "pierce_time_s": proc.pierce_time_s,
                 "engrave_speed_in_per_min": proc.engrave_speed_in_per_min,
             },
+        }
+
+    @staticmethod
+    def _forming(forming) -> dict | None:
+        """Bend data for a bent part (None for a flat plate). Flat x positions are on the blank."""
+        if forming is None:
+            return None
+        fx, fy, fz = forming.formed_size()
+        return {
+            "flanges_in": list(forming.design.flanges),
+            "inside_radius_in": round(forming.radius, 4),
+            "k_factor": forming.k_factor,
+            "flat_length_in": round(forming.flat_length, 4),
+            "formed_size_in": {"x": round(fx, 4), "y": round(fy, 4), "z": round(fz, 4)},
+            "bends": [
+                {"index": z.index, "angle_deg": z.angle_deg, "direction": z.direction,
+                 "bend_line_x_in": round(z.center_x, 4), "bend_allowance_in": round(z.allowance, 4),
+                 "bend_deduction_in": round(z.deduction, 4)}
+                for z in forming.zones
+            ],
         }
 
     def export(self, context: ExportContext) -> ExportedFile:

@@ -11,6 +11,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Union
 
+from .forming import FormedPart
+
 
 @dataclass(frozen=True)
 class Point:
@@ -197,11 +199,11 @@ class Polyline:
 
 @dataclass(frozen=True)
 class BendLine:
-    """A bend line found in an imported flat pattern; rectangles have none."""
+    """Centre line of a bend on the flat blank."""
 
     start: Point
     end: Point
-    angle_deg: float | None = None  # unknown unless the source file states it
+    angle_deg: float | None = None
     direction: str | None = None  # "UP" or "DOWN"
 
     @property
@@ -211,7 +213,8 @@ class BendLine:
 
 @dataclass(frozen=True)
 class PartGeometry:
-    """outer: the part edge. holes: round through-holes. cutouts: any other inner cut-out loop."""
+    """The flat blank as cut. outer: the part edge. holes: round through-holes. cutouts: any
+    other inner cut-out loop. forming: how a bent part is folded (None for a flat plate)."""
 
     outer: Contour
     thickness: float
@@ -219,6 +222,7 @@ class PartGeometry:
     cutouts: tuple[Contour, ...] = ()
     engraving: tuple[Polyline, ...] = ()
     bend_lines: tuple[BendLine, ...] = field(default_factory=tuple)
+    forming: FormedPart | None = None
 
     @property
     def bounds(self) -> Bounds:

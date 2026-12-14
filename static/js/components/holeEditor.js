@@ -4,7 +4,8 @@ import { el, num } from "../utils.js";
 
 const round = (v) => Math.round(v * 10000) / 10000;
 
-export function mountHoleEditor({ root, list, counter, store }) {
+/** `blankSize()` gives the flat blank to place patterns on (a bent part's comes from the preview). */
+export function mountHoleEditor({ root, list, counter, store, blankSize = () => store.get() }) {
   const diameterInput = root.querySelector("#pattern-diameter");
   const insetInput = root.querySelector("#pattern-inset");
 
@@ -58,7 +59,7 @@ export function mountHoleEditor({ root, list, counter, store }) {
 
   root.addEventListener("click", (event) => {
     const { action, pattern } = event.target.dataset;
-    const s = store.get();
+    const s = { holes: store.get().holes, ...blankSize() };
     const d = num(diameterInput.value, 0.5);
     const inset = num(insetInput.value, 1);
     if (action === "add-hole") {

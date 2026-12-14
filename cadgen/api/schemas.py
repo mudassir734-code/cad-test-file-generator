@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 
 from cadgen.domain.formats import CadFormat
+from cadgen.domain.forming import DEFAULT_K_FACTOR, BendDesign, BendSpec
 from cadgen.domain.job import GenerationJob
 from cadgen.domain.material import Material
 from cadgen.domain.metrics import PartMetrics
@@ -45,30 +48,60 @@ class SheetIn(BaseModel):
     edge_margin: float = Field(default=0.2, ge=0)
 
 
+class BendIn(BaseModel):
+    angle: float = Field(default=90.0, gt=0, lt=180, description="Bend angle, degrees (90 = right angle)")
+    direction: Literal["UP", "DOWN"] = "UP"
+
+
+class BendingIn(BaseModel):
+    """Makes the part a bent part: flanges are outside lengths, one more flange than bends."""
+
+    flanges: list[float] = Field(min_length=2, max_length=11, description="Outside flange lengths, in")
+    bends: list[BendIn] = Field(min_length=1, max_length=10)
+    inside_radius: float | None = Field(default=None, ge=0, description="Inside bend radius, in (default: thickness)")
+    k_factor: float = Field(default=DEFAULT_K_FACTOR, gt=0, le=0.5)
+
+    def to_design(self) -> BendDesign:
+        return BendDesign(
+            flanges=tuple(self.flanges),
+            bends=tuple(BendSpec(b.angle, b.direction) for b in self.bends),
+            inside_radius=self.inside_radius,
+            k_factor=self.k_factor,
+        )
+
+
 class PlateRequest(BaseModel):
     part_number: str = Field(min_length=1, max_length=60)
     material_id: int = 1
     format: CadFormat = CadFormat.DXF
-    length: float = Field(gt=0, description="Plate X size, in")
-    width: float = Field(gt=0, description="Plate Y size, in")
+    length: float | None = Field(default=None, gt=0, description="Plate X size, in (flat plates only)")
+    width: float = Field(gt=0, description="Plate Y size, in (along the bend lines for a bent part)")
     corner_radius: float = Field(default=0.0, ge=0)
     holes: list[HoleIn] = Field(default_factory=list, max_length=500)
     engraving: EngravingIn | None = None
     order: OrderIn = Field(default_factory=OrderIn)
     sheet: SheetIn = Field(default_factory=SheetIn)
+    bending: BendingIn | None = Field(default=None, description="Set to make a bent part")
+
+    @model_validator(mode="after")
+    def _length_for_flat_plates(self) -> "PlateRequest":
+        if self.bending is None and self.length is None:
+            raise ValueError("length is required for a flat plate")
+        return self
 
     def to_command(self) -> PlateCommand:
         return PlateCommand(
             part_number=self.part_number,
             material_id=self.material_id,
             cad_format=self.format,
-            length=self.length,
+            length=self.length or 0.0,
             width=self.width,
             corner_radius=self.corner_radius,
             holes=[HoleSpec(h.x, h.y, h.diameter) for h in self.holes],
             engraving=EngravingSpec(**self.engraving.model_dump()) if self.engraving else None,
             order=OrderInfo(**self.order.model_dump()),
             sheet=SheetSpec(**self.sheet.model_dump()),
+            bending=self.bending.to_design() if self.bending else None,
         )
 
 

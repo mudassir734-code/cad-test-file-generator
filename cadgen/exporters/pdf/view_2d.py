@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from reportlab.pdfgen.canvas import Canvas
 
+from cadgen.domain.forming import FormedPart
 from cadgen.domain.geometry import ArcSegment, Circle, Contour, PartGeometry, Point
 
 from . import dimensions as dim
@@ -53,7 +54,8 @@ def fit_transform(geometry: PartGeometry, area: Rect) -> ViewTransform:
 class TopViewRenderer:
     def draw(self, c: Canvas, geometry: PartGeometry, area: Rect) -> ViewTransform:
         t = fit_transform(geometry, area)
-        dim.view_caption(c, area.x + 10, area.top - 14, "TOP VIEW", f"Scale {t.scale / 72:.3f}:1  (in)")
+        title = "FLAT PATTERN" if geometry.forming else "TOP VIEW"
+        dim.view_caption(c, area.x + 10, area.top - 14, title, f"Scale {t.scale / 72:.3f}:1  (in)")
         self._outline(c, geometry, t)
         self._holes(c, geometry.holes, t)
         self._bend_lines(c, geometry, t)
@@ -176,11 +178,30 @@ class TopViewRenderer:
                        f"{count}Ø{diameter:.3f} THRU")
             row_y -= CALLOUT_STEP
 
+        if geometry.forming:
+            TopViewRenderer._bend_notes(c, geometry.forming, column_x, row_y - 4)
+
+    @staticmethod
+    def _bend_notes(c: Canvas, forming: FormedPart, x: float, y: float) -> None:
+        c.saveState()
+        c.setFillColorRGB(0.09, 0.64, 0.29)
+        c.setFont("Helvetica-Bold", 6.5)
+        for zone in forming.zones:
+            c.drawString(x, y, f"B{zone.index}  {zone.direction} {zone.angle_deg:g}°  R{forming.radius:.3f}")
+            y -= CALLOUT_STEP - 3
+        c.setFont("Helvetica", 6)
+        c.drawString(x, y, f"K-factor {forming.k_factor:g}")
+        c.restoreState()
+
 
 class EdgeViewRenderer:
-    """Front edge view drawn at the top view's scale, aligned beneath it."""
+    """Front edge view drawn at the top view's scale, aligned beneath it.
+    For a bent part it shows the formed side profile instead, scaled to fit."""
 
     def draw(self, c: Canvas, geometry: PartGeometry, area: Rect, top: ViewTransform) -> None:
+        if geometry.forming:
+            self._draw_formed(c, geometry.forming, area)
+            return
         b = geometry.bounds
         x1, x2 = top.x(b.min_x), top.x(b.max_x)
         height = max(geometry.thickness * top.scale, 1.5)
@@ -193,3 +214,27 @@ class EdgeViewRenderer:
         c.restoreState()
         dim.view_caption(c, area.x + 10, area.top - 12, "EDGE VIEW")
         dim.leader(c, x2, y + height / 2, x2 + 18, y + height / 2 + 10, f"{geometry.thickness:.3f} THK")
+
+    @staticmethod
+    def _draw_formed(c: Canvas, forming: FormedPart, area: Rect) -> None:
+        section = forming.section()
+        xs, zs = [p[0] for p in section], [p[1] for p in section]
+        width, height = max(xs) - min(xs), max(zs) - min(zs)
+        box = Rect(area.x + 130, area.y + 6, area.w - 260, area.h - 12)
+        scale = min(box.w / width, box.h / height)
+        ox = box.x + (box.w - width * scale) / 2 - min(xs) * scale
+        oy = box.y + (box.h - height * scale) / 2 - min(zs) * scale
+        path = c.beginPath()
+        for i, (x, z) in enumerate(section):
+            (path.lineTo if i else path.moveTo)(ox + x * scale, oy + z * scale)
+        path.close()
+        c.saveState()
+        c.setStrokeColor(INK)
+        c.setFillColorRGB(0.62, 0.68, 0.76)
+        c.setLineWidth(0.6)
+        c.drawPath(path, stroke=1, fill=1)
+        c.restoreState()
+        formed_x, _, formed_z = forming.formed_size()
+        dim.view_caption(c, area.x + 10, area.top - 12, "SIDE VIEW (FORMED)", f"Scale {scale / 72:.3f}:1")
+        dim.view_caption(c, area.x + 10, area.top - 24, f"{formed_x:.3f} x {formed_z:.3f} in",
+                         f"{forming.thickness:.3f} THK")

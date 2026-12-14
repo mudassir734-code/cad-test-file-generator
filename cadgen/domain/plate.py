@@ -1,7 +1,8 @@
 """Flat plate specification and its design-rule validation.
 
-The plate's shape is a parametric rounded rectangle with holes; material, engraving,
-order and sheet sit beside it.
+The part's shape is either a flat rounded rectangle or a bent part (a strip folded along
+parallel bends, see :mod:`forming`). Both carry holes; material, engraving, order and
+sheet sit beside the shape.
 
 Validation runs in two steps:
 * :class:`FlatPlateValidator` checks the typed-in values before any geometry exists.
@@ -15,6 +16,9 @@ from dataclasses import dataclass, field
 
 from .errors import ValidationError
 from .formats import CadFormat
+from .forming import (
+    DIRECTIONS, MAX_BEND_ANGLE_DEG, MAX_BENDS, MIN_BEND_ANGLE_DEG, BendDesign, FormedPart, outside_setback,
+)
 from .geometry import Bounds, PartGeometry, Point
 from .geometry_checks import distance_to_polygon_edge, point_in_polygon, polygon_gap
 from .material import Material
@@ -24,6 +28,8 @@ MAX_PLATE_SIZE_IN = 120.0
 MIN_PLATE_SIZE_IN = 0.5
 CHECK_TOLERANCE_IN = 0.002  # contour sampling accuracy for the checks
 EPS = 1e-6
+MIN_STRAIGHT_FLANGE_T = 3.0  # straight material each flange needs, in thicknesses (press-brake guideline)
+BEND_CLEARANCE_T = 2.0  # hole / engraving distance from a bend zone, in thicknesses
 
 
 @dataclass(frozen=True)
@@ -54,11 +60,23 @@ class RectangleShape:
 
 
 @dataclass(frozen=True)
+class BentShape:
+    """A strip of ``width`` folded along parallel bends; holes are placed on the flat blank."""
+
+    width: float  # Y extent (along the bend lines)
+    design: BendDesign
+    holes: tuple[HoleSpec, ...] = ()
+
+
+PlateShape = RectangleShape | BentShape
+
+
+@dataclass(frozen=True)
 class FlatPlateSpec:
     part_number: str
     material: Material
     cad_format: CadFormat
-    shape: RectangleShape
+    shape: PlateShape  # the blank is always cut flat; a BentShape is then formed
     engraving: EngravingSpec | None = None
     order: OrderInfo = field(default_factory=OrderInfo)
     sheet: SheetSpec = field(default_factory=SheetSpec)
@@ -77,7 +95,10 @@ class FlatPlateValidator:
     """Input checks that need no geometry."""
 
     def validate(self, spec: FlatPlateSpec) -> None:
-        issues = self._check_common(spec) + self._check_rectangle(spec.shape)
+        shape = spec.shape
+        shape_issues = (self._check_bent(shape, spec.thickness) if isinstance(shape, BentShape)
+                        else self._check_rectangle(shape))
+        issues = self._check_common(spec) + shape_issues
         if issues:
             raise ValidationError(issues)
 
@@ -107,6 +128,43 @@ class FlatPlateValidator:
             issues.append("Corner radius cannot be negative.")
         elif shape.corner_radius > min(shape.length, shape.width) / 2.0:
             issues.append("Corner radius cannot exceed half of the smaller plate side.")
+        return issues
+
+
+    @staticmethod
+    def _check_bent(shape: BentShape, thickness: float) -> list[str]:
+        design = shape.design
+        issues: list[str] = []
+        if not MIN_PLATE_SIZE_IN <= shape.width <= MAX_PLATE_SIZE_IN:
+            issues.append(f"Width must be between {MIN_PLATE_SIZE_IN} and {MAX_PLATE_SIZE_IN} in.")
+        if not 1 <= len(design.bends) <= MAX_BENDS:
+            issues.append(f"A bent part needs between 1 and {MAX_BENDS} bends.")
+        if len(design.flanges) != len(design.bends) + 1:
+            issues.append("There must be exactly one more flange than bends.")
+        if not 0 < design.k_factor <= 0.5:
+            issues.append("K-factor must be greater than 0 and at most 0.5.")
+        radius = design.radius_for(thickness)
+        if radius < 0:
+            issues.append("Inside bend radius cannot be negative.")
+        for i, bend in enumerate(design.bends, start=1):
+            if not MIN_BEND_ANGLE_DEG <= bend.angle_deg <= MAX_BEND_ANGLE_DEG:
+                issues.append(f"Bend {i}: angle must be between {MIN_BEND_ANGLE_DEG:g}° and {MAX_BEND_ANGLE_DEG:g}°.")
+            if bend.direction not in DIRECTIONS:
+                issues.append(f"Bend {i}: direction must be UP or DOWN.")
+        if issues:
+            return issues  # flange checks need valid bends
+
+        setbacks = [outside_setback(b.angle_deg, radius, thickness) for b in design.bends]
+        for i, length in enumerate(design.flanges):
+            needed = (setbacks[i - 1] if i > 0 else 0.0) + (setbacks[i] if i < len(setbacks) else 0.0)
+            needed += MIN_STRAIGHT_FLANGE_T * thickness
+            if length < needed - EPS:
+                issues.append(f"Flange {i + 1}: {length:.3f} in is too short for its bends; "
+                              f"make it at least {needed:.3f} in.")
+        if not issues:
+            flat = FormedPart(design, shape.width, thickness).flat_length
+            if flat > MAX_PLATE_SIZE_IN:
+                issues.append(f"Flat blank is {flat:.3f} in long; the maximum is {MAX_PLATE_SIZE_IN:g} in.")
         return issues
 
 
@@ -150,9 +208,31 @@ class GeometryValidator:
                    for x, y in corners):
                 errors.append(f"Engraving does not fit: keep it at least {web:.3f} in inside the plate edge.")
 
+        if geometry.forming is not None:
+            errors += self._check_bend_clearance(geometry, spec.thickness)
         errors += self._check_sheet_fit(spec, geometry.bounds)
         if errors:
             raise ValidationError(errors)
+
+    @staticmethod
+    def _check_bend_clearance(geometry: PartGeometry, thickness: float) -> list[str]:
+        """Holes and engraving too close to a bend get distorted when the part is formed."""
+        forming = geometry.forming
+        gap = BEND_CLEARANCE_T * thickness
+        errors = []
+        for i, hole in enumerate(geometry.holes, start=1):
+            zone = forming.zone_at(hole.center.x, margin=hole.radius + gap - EPS)
+            if zone:
+                errors.append(f"Hole {i}: keep it at least {gap:.3f} in away from bend {zone.index} "
+                              f"(bend zone x = {zone.start_x:.3f}–{zone.end_x:.3f} in on the flat blank).")
+        if geometry.engraving:
+            xs = [p.x for stroke in geometry.engraving for p in stroke.points]
+            lo, hi = min(xs) - gap, max(xs) + gap
+            hit = next((z for z in forming.zones if lo < z.end_x and hi > z.start_x), None)
+            if hit:
+                errors.append(f"Engraving crosses bend {hit.index}: keep it on one flange, "
+                              f"at least {gap:.3f} in from the bend.")
+        return errors
 
     @staticmethod
     def _check_sheet_fit(spec: FlatPlateSpec, bounds: Bounds) -> list[str]:
