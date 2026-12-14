@@ -1,4 +1,4 @@
-# Flat Plate CAD Generator
+# CAD Test File Generator
 
 **Generate laser-ready flat plate packages in seconds: DXF or STEP model, dimensioned PDF drawing and a machine-readable QA record, all in one ZIP.**
 

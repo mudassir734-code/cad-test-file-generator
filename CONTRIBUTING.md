@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Flat Plate CAD Generator! Bug reports, ideas and pull requests are welcome.
+Thanks for helping improve CAD Test File Generator! Bug reports, ideas and pull requests are welcome.
 
 ## Development setup
 
