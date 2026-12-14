@@ -300,3 +300,6 @@
 .bend-summary b { color: var(--text); }
 .preview__svg .bend-label { font: 700 10px var(--font-sans); fill: #16a34a; }
 .preview__svg .iso-hole { fill: var(--surface); stroke: var(--steel-edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
+/* Bend arcs are drawn as thin facets: outline them in their own colour so they read as one smooth surface. */
+.preview__svg .iso-facet.iso-top { stroke: var(--steel-top); stroke-width: 0.8; }
+.preview__svg .iso-facet.iso-bottom { stroke: var(--steel-side); stroke-width: 0.8; }

@@ -31,6 +31,19 @@ def build_preview(geometry: PartGeometry) -> dict:
     }
 
 
+def _bend_edges(forming) -> list[int]:
+    """Indexes of the section edges that are facets of a bend arc (edge k joins point k and k + 1)."""
+    xs = [x for x, _ in forming.path_stations()]
+    n = len(xs)
+    along = xs + xs[::-1]  # flat x of each section point: bottom face forwards, top face back
+
+    def in_bend(a: float, b: float) -> bool:
+        lo, hi = min(a, b), max(a, b)
+        return hi - lo > 1e-9 and any(z.start_x - 1e-9 <= lo and hi <= z.end_x + 1e-9 for z in forming.zones)
+
+    return [k for k in range(2 * n) if in_bend(along[k], along[(k + 1) % (2 * n)])]
+
+
 def _formed_preview(geometry: PartGeometry) -> dict:
     """3D data for the browser's isometric view of a bent part: the cross-section to extrude
     along Y, plus holes and engraving already placed on the formed faces."""
@@ -52,6 +65,7 @@ def _formed_preview(geometry: PartGeometry) -> dict:
         })
     return {
         "section": [[round(x, 5), round(z, 5)] for x, z in forming.section()],
+        "bend_edges": _bend_edges(forming),
         "width": forming.width,
         "holes": holes,
         "engraving": [

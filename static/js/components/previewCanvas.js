@@ -112,12 +112,13 @@ function drawFormedIso(root, f, width, height) {
   }, 0);
   const orient = signedArea > 0 ? 1 : -1; // outward normal of edge (dx, dz) is orient · (dz, -dx)
 
+  const facets = new Set(f.bend_edges || []);
   const faces = sec.map(([x1, z1], i) => {
     const [x2, z2] = sec[(i + 1) % sec.length];
     const len = Math.hypot(x2 - x1, z2 - z1) || 1;
     const normal = [(orient * (z2 - z1)) / len, 0, (-orient * (x2 - x1)) / len];
     const pts = [[x1, 0, z1], [x2, 0, z2], [x2, W, z2], [x1, W, z1]];
-    return { pts, normal, edge: [[x1, z1], [x2, z2]], depth: depthOf(pts), items: [] };
+    return { pts, normal, edge: [[x1, z1], [x2, z2]], depth: depthOf(pts), items: [], facet: facets.has(i) };
   }).filter((face) => facing(face.normal));
 
   // Holes and engraving ride on the visible face they belong to, so occlusion stays right.
@@ -144,7 +145,8 @@ function drawFormedIso(root, f, width, height) {
   const P = (p) => t.map(project(p));
 
   faces.sort((a, b) => a.depth - b.depth).forEach((face) => {
-    root.append(svg("path", { d: toPath(face.pts.map(P)), class: face.normal[2] > 0.7 ? "iso-top" : "iso-bottom" }));
+    const shade = face.normal[2] > 0.7 ? "iso-top" : "iso-bottom";
+    root.append(svg("path", { d: toPath(face.pts.map(P)), class: face.facet ? `${shade} iso-facet` : shade }));
     face.items.forEach((item) => {
       root.append(item.kind === "hole"
         ? svg("path", { d: toPath(item.pts.map(P)), class: "iso-hole" })

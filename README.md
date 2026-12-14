@@ -107,6 +107,8 @@ under the preview and nothing is generated until the inputs are valid.
 
 Switch **Size** to **Bent part**, then enter:
 
+![Bent part in the app: flanges and bends editor with the formed 3D preview](docs/images/bent-part-app.png)
+
 - **Width:** the length along the bend lines.
 - **Flanges:** outside lengths, as dimensioned on a drawing. There is always one more flange than bends.
 - **Bends:** angle (15–150°, 90 = right angle) and direction. **Up** folds towards the top face, **Down** away from it.
@@ -115,6 +117,8 @@ Switch **Size** to **Bent part**, then enter:
 
 Holes and engraving are placed on the **flat blank**, whose size is shown under the bends and in the metrics.
 The 3D preview shows the formed part.
+
+![Bent part drawing: flat pattern with bend lines and notes, formed side view and 3D view](docs/images/bent-part-drawing.png)
 
 | Output | Bent part |
 |---|---|
