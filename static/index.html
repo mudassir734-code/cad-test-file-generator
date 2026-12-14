@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CAD Generator · Flat Plates</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='7' width='26' height='18' rx='3' fill='%231d4ed8'/><circle cx='9' cy='16' r='3' fill='white'/><circle cx='23' cy='16' r='3' fill='white'/></svg>">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/layout.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="26" height="18" rx="3"/><circle cx="9" cy="16" r="3"/><circle cx="23" cy="16" r="3"/></svg>
+      <div>
+        <h1 class="brand__title">CAD Generator</h1>
+        <p class="brand__subtitle">Flat plates · laser-cut packages</p>
+      </div>
+    </div>
+    <div class="topbar__meta">
+      <span class="chip" id="material-chip">Loading material…</span>
+      <span class="chip">Units: inch</span>
+      <span class="status" id="api-status"><i></i>API</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- ───────────── Inputs ───────────── -->
+    <aside class="panel panel--form" aria-label="Plate parameters">
+      <form id="plate-form" novalidate>
+        <section class="section">
+          <h2 class="section__title">Part</h2>
+          <label class="field">
+            <span class="field__label">Part number</span>
+            <input class="input" name="part_number" value="PL-1001" maxlength="60" required>
+          </label>
+          <label class="field">
+            <span class="field__label">Material</span>
+            <select class="input" name="material_id" id="material-select"></select>
+          </label>
+        </section>
+
+        <section class="section">
+          <h2 class="section__title">Order</h2>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field__label">Pcs (quantity)</span>
+              <input class="input" name="order_quantity" type="number" step="1" min="1" max="10000">
+            </label>
+            <label class="field">
+              <span class="field__label">Revision</span>
+              <input class="input" name="order_revision" maxlength="20" placeholder="e.g. R7">
+            </label>
+          </div>
+          <label class="field">
+            <span class="field__label">Part description</span>
+            <input class="input" name="order_description" maxlength="120" placeholder="e.g. BRACKET-0001~R2">
+          </label>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field__label">Drawing no.</span>
+              <input class="input" name="order_drawing_number" maxlength="60">
+            </label>
+            <label class="field">
+              <span class="field__label">Order no.</span>
+              <input class="input" name="order_order_number" maxlength="60">
+            </label>
+          </div>
+          <label class="field">
+            <span class="field__label">Customer</span>
+            <input class="input" name="order_customer" maxlength="120">
+          </label>
+        </section>
+
+        <section class="section">
+          <h2 class="section__title">Plate size <small>in</small></h2>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field__label">Length (X)</span>
+              <input class="input" name="length" type="number" step="0.0625" min="0.5" value="12">
+            </label>
+            <label class="field">
+              <span class="field__label">Width (Y)</span>
+              <input class="input" name="width" type="number" step="0.0625" min="0.5" value="8">
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field__label">Corner radius</span>
+              <input class="input" name="corner_radius" type="number" step="0.0625" min="0" value="0.5">
+            </label>
+            <label class="field">
+              <span class="field__label">Thickness</span>
+              <input class="input" id="thickness-display" value="0.125" disabled>
+            </label>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section__head">
+            <h2 class="section__title">Holes <small id="hole-count">0</small></h2>
+            <button type="button" class="btn btn--ghost btn--sm" data-action="add-hole">+ Add hole</button>
+          </div>
+          <div class="pattern">
+            <label class="field field--inline">
+              <span class="field__label">Ø</span>
+              <input class="input input--sm" id="pattern-diameter" type="number" step="0.0625" min="0.125" value="0.5">
+            </label>
+            <label class="field field--inline">
+              <span class="field__label">Inset</span>
+              <input class="input input--sm" id="pattern-inset" type="number" step="0.0625" min="0" value="1">
+            </label>
+            <button type="button" class="btn btn--ghost btn--sm" data-pattern="corners">4 corners</button>
+            <button type="button" class="btn btn--ghost btn--sm" data-pattern="center">Center</button>
+          </div>
+          <div class="holes" id="hole-list" role="list"></div>
+          <button type="button" class="btn btn--link btn--sm" data-action="clear-holes">Clear all holes</button>
+        </section>
+
+        <section class="section">
+          <div class="section__head">
+            <h2 class="section__title">Engraving</h2>
+            <label class="switch">
+              <input type="checkbox" name="engraving_enabled" checked>
+              <span class="switch__track"></span>
+            </label>
+          </div>
+          <div id="engraving-fields">
+            <label class="field">
+              <span class="field__label">Text</span>
+              <input class="input" name="engraving_text" value="PL-1001" maxlength="60">
+            </label>
+            <div class="grid-3">
+              <label class="field">
+                <span class="field__label">Height</span>
+                <input class="input" name="engraving_height" type="number" step="0.0625" min="0.0625" value="0.375">
+              </label>
+              <label class="field">
+                <span class="field__label">Center X</span>
+                <input class="input" name="engraving_x" type="number" step="0.0625" value="6">
+              </label>
+              <label class="field">
+                <span class="field__label">Center Y</span>
+                <input class="input" name="engraving_y" type="number" step="0.0625" value="1.75">
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section class="section">
+          <h2 class="section__title">Raw sheet &amp; nesting <small>in</small></h2>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field__label">Sheet length</span>
+              <input class="input" name="sheet_length" type="number" step="1" min="1">
+            </label>
+            <label class="field">
+              <span class="field__label">Sheet width</span>
+              <input class="input" name="sheet_width" type="number" step="1" min="1">
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field__label">Part gap</span>
+              <input class="input" name="sheet_part_gap" type="number" step="0.0625" min="0">
+            </label>
+            <label class="field">
+              <span class="field__label">Edge margin</span>
+              <input class="input" name="sheet_edge_margin" type="number" step="0.0625" min="0">
+            </label>
+          </div>
+        </section>
+      </form>
+
+      <footer class="generate">
+        <label class="field">
+          <span class="field__label">CAD format</span>
+          <select class="input" id="format-select" name="format"></select>
+        </label>
+        <button class="btn btn--primary btn--block" id="generate-btn" type="button">
+          <span class="btn__spinner" aria-hidden="true"></span>
+          <span class="btn__text">Generate ZIP</span>
+        </button>
+        <p class="generate__hint">ZIP contains the <b id="format-hint">DXF</b> file, a PDF drawing (2D + 3D views) and <code>expected.json</code>.</p>
+      </footer>
+    </aside>
+
+    <!-- ───────────── Preview ───────────── -->
+    <section class="panel panel--preview" aria-label="Preview">
+      <div class="preview__toolbar">
+        <h2 class="section__title">Preview</h2>
+        <div class="segmented" role="tablist">
+          <button type="button" class="segmented__item is-active" data-view="2d" role="tab">2D Top</button>
+          <button type="button" class="segmented__item" data-view="3d" role="tab">3D Iso</button>
+          <button type="button" class="segmented__item" data-view="nest" role="tab">Sheet nest</button>
+        </div>
+      </div>
+      <div class="preview__stage" id="preview-stage">
+        <svg id="preview-svg" class="preview__svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="preview__empty" id="preview-empty" hidden>Fix the issues listed below to see the preview.</div>
+      </div>
+      <div class="issues" id="issues" hidden></div>
+    </section>
+
+    <!-- ───────────── Metrics ───────────── -->
+    <aside class="panel panel--metrics" aria-label="Part metrics">
+      <h2 class="section__title">Part metrics <small>1 pc</small></h2>
+      <dl class="metrics" id="metrics"></dl>
+      <h2 class="section__title section__title--spaced">Production <small id="production-pcs"></small></h2>
+      <dl class="metrics" id="production"></dl>
+      <p class="metrics__note">Weight = net area × thickness × 0.2836 lb/in³. Pierces = 1 outer profile + 1 per hole.
+        Processing time and nesting are estimates from the laser process table.</p>
+    </aside>
+  </main>
+
+  <!-- ───────────── History (database) ───────────── -->
+  <section class="panel history" aria-label="Generation history">
+    <div class="section__head">
+      <h2 class="section__title">Generation history <small id="history-count"></small></h2>
+      <button type="button" class="btn btn--ghost btn--sm" id="history-refresh">Refresh</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Part</th><th class="num">Pcs</th><th>Format</th><th>Size (in)</th><th class="num">Weight (lb)</th>
+            <th class="num">Cut length (in)</th><th class="num">Pierces</th><th class="num">Holes</th>
+            <th>Created</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="history-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
